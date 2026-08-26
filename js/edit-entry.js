@@ -1,0 +1,206 @@
+// 新建/编辑笔记表单：文字字段 + 图片（拍照/相册/拖拽排序/删除）+ 分类选择
+import { Sortable } from './vendor.js';
+import * as db from './db.js';
+import { navigate } from './router.js';
+import { setHeader, setBack, setFab, toast, emptyState, esc } from './ui.js';
+import { imgUrl, ingestFile, pickImageFiles, releaseUrl } from './images.js';
+import { pickCategoryDialog } from './category.js';
+
+let form = null;
+let pendingSeq = 0;
+
+export async function renderEditEntry(main, { entryId = null, catId = null } = {}) {
+  setHeader(entryId ? '编辑笔记' : '新建笔记', []);
+  setBack(true);
+  setFab(null);
+
+  const cats = await db.getAllCategories();
+  if (!cats.length) {
+    main.innerHTML = emptyState('还没有任何分类\n请先到首页创建分类，再添加笔记');
+    return;
+  }
+  form = { entryId, entry: null, items: [], categoryId: null };
+
+  if (entryId) {
+    const e = await db.getEntry(entryId);
+    if (!e) {
+      main.innerHTML = emptyState('笔记不存在或已被删除');
+      return;
+    }
+    form.entry = e;
+    form.categoryId = e.categoryId;
+    const imgs = await db.getImages(entryId);
+    form.items = imgs.map((img) => ({ kind: 'existing', key: img.id, img }));
+  } else {
+    form.entry = { name: '', ingredients: '', steps: '', notes: '' };
+    form.categoryId = catId || cats[0].id;
+  }
+  renderForm();
+}
+
+function collectFields() {
+  form.entry.name = document.getElementById('f-name').value;
+  form.entry.ingredients = document.getElementById('f-ing').value;
+  form.entry.steps = document.getElementById('f-steps').value;
+  form.entry.notes = document.getElementById('f-notes').value;
+}
+
+async function renderForm() {
+  const main = document.getElementById('app-main');
+  const e = form.entry;
+  const cat = await db.getCategory(form.categoryId);
+  const catName = cat ? cat.name : '未选择';
+  main.innerHTML = `
+    <div class="form">
+      <div class="field">
+        <label>名称</label>
+        <input type="text" id="f-name" value="${esc(e.name)}" placeholder="例如：热拿铁">
+      </div>
+      <div class="field">
+        <label>图片（点击 ✕ 删除，按住拖动调整顺序）</label>
+        <div class="image-grid" id="img-grid">
+          ${form.items.map((it) => `
+            <div class="cell" data-key="${esc(it.key)}">
+              <img src="${it.kind === 'existing' ? imgUrl(it.img) : it.url}" alt="">
+              <button class="del" data-del="${esc(it.key)}" aria-label="删除图片">✕</button>
+            </div>`).join('')}
+          <button class="add" id="btn-shoot">📷<span>拍照</span></button>
+          <button class="add" id="btn-gallery">🖼<span>相册</span></button>
+        </div>
+      </div>
+      <div class="field">
+        <label>配方用料</label>
+        <textarea id="f-ing" placeholder="每行一种材料，例如：&#10;浓缩咖啡 1 shot&#10;全脂牛奶 200ml">${esc(e.ingredients)}</textarea>
+      </div>
+      <div class="field">
+        <label>制作步骤</label>
+        <textarea id="f-steps" placeholder="按顺序写步骤，每行一步">${esc(e.steps)}</textarea>
+      </div>
+      <div class="field">
+        <label>备注</label>
+        <textarea id="f-notes" placeholder="小技巧、注意事项、出处…">${esc(e.notes)}</textarea>
+      </div>
+      <div class="field">
+        <label>所属分类</label>
+        <button class="picker" id="f-cat">
+          <span>${esc(catName)}</span><span class="arrow">›</span>
+        </button>
+      </div>
+    </div>
+    <div class="detail-actions">
+      <button class="btn ghost" id="btn-cancel">取消</button>
+      <button class="btn primary" id="btn-save">保存</button>
+    </div>`;
+
+  // 图片删除
+  main.querySelectorAll('[data-del]').forEach((b) => {
+    b.onclick = () => {
+      collectFields();
+      const key = b.dataset.del;
+      const idx = form.items.findIndex((it) => it.key === key);
+      if (idx >= 0) {
+        const it = form.items[idx];
+        if (it.kind === 'pending') releaseUrl(it.url);
+        form.items.splice(idx, 1);
+      }
+      renderForm();
+    };
+  });
+  // 拍照 / 相册
+  main.querySelector('#btn-shoot').onclick = async () => {
+    await addImages(true);
+    collectFields();
+    renderForm();
+  };
+  main.querySelector('#btn-gallery').onclick = async () => {
+    await addImages(false);
+    collectFields();
+    renderForm();
+  };
+  // 分类选择
+  main.querySelector('#f-cat').onclick = async () => {
+    collectFields();
+    const picked = await pickCategoryDialog('选择分类');
+    if (picked) {
+      form.categoryId = picked;
+      renderForm();
+    }
+  };
+  // 图片拖拽排序
+  const grid = main.querySelector('#img-grid');
+  Sortable.create(grid, {
+    filter: '.add',
+    animation: 150,
+    onEnd: () => {
+      const keys = [...grid.querySelectorAll('[data-key]')].map((x) => x.dataset.key);
+      form.items.sort((a, b) => keys.indexOf(a.key) - keys.indexOf(b.key));
+    },
+  });
+  // 保存 / 取消
+  main.querySelector('#btn-cancel').onclick = () => history.back();
+  main.querySelector('#btn-save').onclick = save;
+  document.getElementById('f-name').addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') { ev.preventDefault(); save(); }
+  });
+}
+
+async function addImages(capture) {
+  const files = await pickImageFiles(capture);
+  if (!files.length) return;
+  toast(`正在处理 ${files.length} 张图片…`);
+  for (const f of files) {
+    const res = await ingestFile(f);
+    const key = `p${++pendingSeq}`;
+    const url = URL.createObjectURL(res.blob);
+    form.items.push({ kind: 'pending', key, url, file: res });
+  }
+  toast('图片已加入，保存后生效');
+}
+
+async function save() {
+  collectFields();
+  const e = form.entry;
+  let entryId;
+  try {
+    if (form.entryId) {
+      await db.updateEntry(form.entryId, {
+        name: e.name, ingredients: e.ingredients, steps: e.steps, notes: e.notes,
+        categoryId: form.categoryId,
+      });
+      entryId = form.entryId;
+    } else {
+      const created = await db.createEntry({
+        name: e.name, ingredients: e.ingredients, steps: e.steps, notes: e.notes,
+        categoryId: form.categoryId,
+      });
+      entryId = created.id;
+    }
+    // 新增图片入库
+    const newImgs = [];
+    for (const it of form.items.filter((x) => x.kind === 'pending')) {
+      const img = await db.addImage(entryId, {
+        blob: it.file.blob, width: it.file.width, height: it.file.height,
+      });
+      newImgs.push(img.id);
+      releaseUrl(it.url);
+    }
+    // 已删图片清除
+    const existingIds = new Set(form.items.filter((x) => x.kind === 'existing').map((x) => x.img.id));
+    if (form.entryId) {
+      const stored = await db.getImages(entryId);
+      for (const s of stored) {
+        if (!existingIds.has(s.id)) await db.deleteImage(s.id);
+      }
+    }
+    // 按当前顺序重排（含新图）
+    const ordered = form.items.map((it) => {
+      if (it.kind === 'existing') return it.img.id;
+      return newImgs.shift();
+    });
+    await db.reorderImages(entryId, ordered);
+    toast('已保存');
+    navigate(`#/entry/${entryId}`);
+  } catch (err) {
+    toast('保存失败：' + (err.message || err));
+  }
+}

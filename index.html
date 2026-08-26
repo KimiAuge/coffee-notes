@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>咖啡笔记</title>
+<meta name="theme-color" content="#12402A">
+<meta name="description" content="个人咖啡做法记录本">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header id="app-header">
+  <div class="header-row">
+    <button id="btn-back" class="icon-btn" aria-label="返回" hidden>&#8249;</button>
+    <button id="btn-home" class="icon-btn" aria-label="返回首页" hidden>&#8962;</button>
+    <h1 id="header-title">咖啡笔记</h1>
+    <div id="header-actions"></div>
+  </div>
+  <div class="search-row">
+    <div class="search-box">
+      <span class="search-ico">&#128269;</span>
+      <input id="search-input" type="search" placeholder="搜索咖啡做法…" autocomplete="off" enterkeyhint="search">
+      <button id="btn-clear-search" class="icon-btn small" aria-label="清除" hidden>&#10005;</button>
+    </div>
+  </div>
+</header>
+<main id="app-main"></main>
+<button id="fab" aria-label="添加" hidden>&#65291;</button>
+<div id="overlay" hidden></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
