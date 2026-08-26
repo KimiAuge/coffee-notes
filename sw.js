@@ -1,5 +1,5 @@
 // 离线缓存：优先用网络，断网时用已缓存的内容
-const VERSION = 'coffee-notes-v1';
+const VERSION = 'coffee-notes-v2';
 const ASSETS = [
   './', './index.html', './css/style.css', './manifest.webmanifest',
   './js/main.js', './js/vendor.js', './js/db.js', './js/store.js',
@@ -7,6 +7,8 @@ const ASSETS = [
   './js/home.js', './js/category.js', './js/entry-detail.js',
   './js/edit-entry.js', './js/settings.js', './js/backup.js',
   './lib/dexie.min.js', './lib/Sortable.min.js',
+  './lib/capacitor/capacitor.js', './lib/capacitor/filesystem.js',
+  './lib/capacitor/share.js',
   './icons/icon-192.png', './icons/icon-512.png',
   './icons/apple-touch-icon.png', './icons/favicon-32.png',
 ];

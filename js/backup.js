@@ -49,11 +49,13 @@ export async function exportBackup() {
 
     if (window.Capacitor?.isNativePlatform?.()) {
       // App（安卓）内：写入缓存目录后调起系统分享面板
-      const { Filesystem, Share } = window.Capacitor.Plugins;
+      const plugins = window.Capacitor.Plugins || {};
+      const { Filesystem, Share } = plugins;
+      if (!Filesystem?.writeFile || !Share?.share) throw new Error('原生插件未加载');
       const res = await Filesystem.writeFile({
         path: filename, data: json,
-        directory: Filesystem.Directory.Cache,
-        encoding: Filesystem.Encoding.UTF8,
+        directory: 'CACHE', // Filesystem.Directory.Cache
+        encoding: 'UTF8',  // Filesystem.Encoding.UTF8
       });
       await Share.share({
         title: '导出咖啡笔记备份',
