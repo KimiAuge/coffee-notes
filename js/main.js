@@ -1,9 +1,12 @@
 // 应用入口：路由 + 搜索栏交互 + 离线缓存注册
-import { startRouter } from './router.js';
+import { startRouter, render } from './router.js';
 import { setQuery } from './store.js';
 import { renderSearch } from './search.js';
 
 startRouter();
+
+// 头部刷新按钮：重新渲染当前页面（万一页面状态不对，点它恢复）
+document.getElementById('btn-refresh').onclick = () => render();
 
 const input = document.getElementById('search-input');
 const clearBtn = document.getElementById('btn-clear-search');

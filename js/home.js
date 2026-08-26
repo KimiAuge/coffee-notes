@@ -1,12 +1,17 @@
 // 首页：顶级分类网格
 import * as db from './db.js';
-import { navigate } from './router.js';
+import { navigate, render } from './router.js';
 import { setHeader, setBack, setFab, sheet, promptDialog, emptyState } from './ui.js';
-import { openCategoryMenu, categoryCardHtml } from './category.js';
+import {
+  openCategoryMenu, categoryCardHtml, selectMode, enterSelectMode,
+  beginPageRender, toggleSelect, batchBarHtml, attachBatchHandlers,
+} from './category.js';
 
 export async function renderHome(main) {
+  beginPageRender();
   setHeader('咖啡笔记', [
     { id: 'settings', icon: '⚙', label: '设置', onClick: () => navigate('#/settings') },
+    { id: 'batch', icon: '🗑', label: '批量删除', onClick: () => enterSelectMode() },
   ]);
   setBack(false);
   const roots = await db.getRootCategories();
@@ -15,8 +20,10 @@ export async function renderHome(main) {
       label: '新建分类',
       onClick: async () => {
         const name = await promptDialog({ title: '新建分类', placeholder: '分类名称，例如：手冲咖啡' });
-        if (name) await db.createCategory({ name });
-        navigate('#/');
+        if (name) {
+          await db.createCategory({ name });
+          render();
+        }
       },
     },
     { label: '新建笔记', onClick: () => navigate('#/new') },
@@ -30,10 +37,17 @@ export async function renderHome(main) {
     const { cats, entries } = await db.getCategoryCounts(c.id);
     cards.push(categoryCardHtml({ ...c, cats, entries }, false));
   }
-  main.innerHTML = `<div class="grid">${cards.join('')}</div>`;
+  main.innerHTML = `
+    <div class="grid ${selectMode ? 'selecting' : ''}">${cards.join('')}</div>
+    ${selectMode ? batchBarHtml() : ''}`;
+  attachBatchHandlers(main);
   main.querySelectorAll('.card').forEach((el) => {
-    el.onclick = () => navigate(`#/cat/${el.dataset.id}`);
-    el.querySelector('.more').onclick = (e) => {
+    el.onclick = () => {
+      if (selectMode) { toggleSelect(el.dataset.id); return; }
+      navigate(`#/cat/${el.dataset.id}`);
+    };
+    const more = el.querySelector('.more');
+    if (more) more.onclick = (e) => {
       e.stopPropagation();
       openCategoryMenu(el.dataset.id);
     };

@@ -11,6 +11,77 @@ import { imgUrl } from './images.js';
 let manageMode = false;
 let sortable = null;
 
+// ---------- 批量删除选择模式 ----------
+export let selectMode = false;
+export const selectedIds = new Set();
+let pendingSelectRender = false;
+
+// 每次进入页面渲染时调用：清掉上一页遗留的选择/排序模式（批量模式自己的重绘除外）
+export function beginPageRender() {
+  if (!pendingSelectRender) {
+    selectMode = false;
+    selectedIds.clear();
+  }
+  pendingSelectRender = false;
+}
+
+export function enterSelectMode() {
+  selectMode = true;
+  selectedIds.clear();
+  pendingSelectRender = true;
+  render();
+}
+
+export function toggleSelect(id) {
+  if (selectedIds.has(id)) selectedIds.delete(id);
+  else selectedIds.add(id);
+  const card = document.querySelector(`.card[data-id="${id}"] .sel-badge`);
+  if (card) card.classList.toggle('on', selectedIds.has(id));
+  const del = document.querySelector('[data-batch-delete]');
+  if (del) del.textContent = `删除所选（${selectedIds.size}）`;
+}
+
+export function batchBarHtml() {
+  return `
+    <div class="batch-bar">
+      <button class="btn ghost" data-batch-cancel>取消</button>
+      <button class="btn danger" data-batch-delete>删除所选（${selectedIds.size}）</button>
+    </div>`;
+}
+
+export function attachBatchHandlers(main) {
+  const cancel = main.querySelector('[data-batch-cancel]');
+  if (cancel) cancel.onclick = () => {
+    selectMode = false;
+    selectedIds.clear();
+    render();
+  };
+  const del = main.querySelector('[data-batch-delete]');
+  if (del) del.onclick = deleteSelected;
+}
+
+async function deleteSelected() {
+  if (!selectedIds.size) return;
+  let cats = 0;
+  let entries = 0;
+  for (const id of [...selectedIds]) {
+    const c = await db.countCascade(id);
+    cats += c.categories;
+    entries += c.entries;
+  }
+  const ok = await confirmDialog({
+    title: '批量删除分类',
+    message: `将删除选中的 ${selectedIds.size} 个分类，共包含 ${cats} 个子分类和 ${entries} 条笔记，删除后无法恢复。确定删除吗？`,
+    confirmText: '删除', danger: true,
+  });
+  if (!ok) return;
+  for (const id of [...selectedIds]) await db.deleteCategory(id);
+  selectMode = false;
+  selectedIds.clear();
+  toast('已删除');
+  render();
+}
+
 export async function renderCategory(main, categoryId) {
   const cat = await db.getCategory(categoryId);
   if (!cat) {
@@ -20,12 +91,17 @@ export async function renderCategory(main, categoryId) {
     setFab(null);
     return;
   }
+  beginPageRender();
   manageMode = false;
   sortable = null;
   setHeader(cat.name, [
     {
       id: 'sort', icon: '⣿', label: '管理排序',
       onClick: () => toggleManage(categoryId),
+    },
+    {
+      id: 'batch', icon: '🗑', label: '批量删除',
+      onClick: () => enterSelectMode(),
     },
   ]);
   setBack(true);
@@ -34,7 +110,10 @@ export async function renderCategory(main, categoryId) {
       label: '新建子分类',
       onClick: async () => {
         const name = await promptDialog({ title: '新建子分类', placeholder: '分类名称' });
-        if (name) await db.createCategory({ name, parentId: categoryId });
+        if (name) {
+          await db.createCategory({ name, parentId: categoryId });
+          render();
+        }
       },
     },
     {
@@ -66,12 +145,13 @@ async function renderContent(main, categoryId) {
         <button class="btn ghost" data-done>完成</button>
       </div>` : ''}
     ${!manageMode && children.length ? '<h2 class="list-title">子分类</h2>' : ''}
-    <div class="grid" data-grid data-parent="${categoryId}">
+    <div class="grid ${manageMode ? 'managing' : ''} ${selectMode ? 'selecting' : ''}" data-grid data-parent="${categoryId}">
       ${childrenWithCounts.map((c) => categoryCardHtml(c, manageMode)).join('')}
     </div>
-    ${!manageMode && entries.length ? '<h2 class="list-title">笔记</h2>' : ''}
-    ${manageMode ? '' : (await entriesHtml(entries)).join('')}
-    ${!manageMode && !children.length && !entries.length
+    ${selectMode ? batchBarHtml() : ''}
+    ${!manageMode && !selectMode && entries.length ? '<h2 class="list-title">笔记</h2>' : ''}
+    ${!manageMode && !selectMode ? (await entriesHtml(entries)).join('') : ''}
+    ${!manageMode && !selectMode && !children.length && !entries.length
       ? emptyState('这个分类还是空的\n点击右下角 ＋ 添加内容')
       : ''}
   `;
@@ -82,8 +162,10 @@ async function renderContent(main, categoryId) {
   });
   const doneBtn = main.querySelector('[data-done]');
   if (doneBtn) doneBtn.onclick = () => toggleManage(categoryId);
+  attachBatchHandlers(main);
   main.querySelectorAll('.card').forEach((el) => {
     el.onclick = () => {
+      if (selectMode) { toggleSelect(el.dataset.id); return; }
       if (manageMode) return;
       navigate(`#/cat/${el.dataset.id}`);
     };
@@ -111,8 +193,12 @@ export function categoryCardHtml(c, managing = false) {
   const style = c.color
     ? ` style="background:${esc(c.color)};color:${textColorFor(c.color)}"`
     : '';
+  const badge = !managing && selectMode
+    ? `<span class="sel-badge ${selectedIds.has(c.id) ? 'on' : ''}">✓</span>`
+    : '';
   return `
     <div class="card ${c.color ? 'colored' : ''} ${managing ? 'managing' : ''}" role="button" tabindex="0" data-id="${c.id}"${style}>
+      ${badge}
       ${managing
         ? '<span class="handle">⣿</span>'
         : `<button class="more" data-more="${c.id}" aria-label="更多">⋯</button>`}
@@ -159,6 +245,8 @@ function initSortable(main) {
 
 async function toggleManage(categoryId) {
   manageMode = !manageMode;
+  selectMode = false; // 与批量删除模式互斥
+  selectedIds.clear();
   if (sortable) { sortable.destroy(); sortable = null; }
   await renderContent(document.getElementById('app-main'), categoryId);
 }
@@ -216,7 +304,7 @@ export async function openCategoryMenu(id) {
         if (ok) {
           await db.deleteCategory(id);
           toast('已删除');
-          navigate('#/');
+          render();
         }
       },
     },
