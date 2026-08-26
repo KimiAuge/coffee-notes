@@ -1,7 +1,7 @@
 // 分类页：面包屑 + 子分类网格 + 笔记列表 + 管理排序（拖拽）
 import { Sortable } from './vendor.js';
 import * as db from './db.js';
-import { navigate } from './router.js';
+import { navigate, render } from './router.js';
 import {
   setHeader, setBack, setFab, sheet, promptDialog, confirmDialog,
   pickDialog, colorDialog, toast, emptyState, esc,
@@ -172,14 +172,20 @@ export async function openCategoryMenu(id) {
       label: '更改颜色',
       onClick: async () => {
         const color = await colorDialog({ selected: cat.color || '' });
-        if (color !== null) await db.setCategoryColor(id, color);
+        if (color !== null) {
+          await db.setCategoryColor(id, color);
+          render();
+        }
       },
     },
     {
       label: '重命名',
       onClick: async () => {
         const name = await promptDialog({ title: '重命名分类', value: cat.name });
-        if (name && name !== cat.name) await db.renameCategory(id, name);
+        if (name && name !== cat.name) {
+          await db.renameCategory(id, name);
+          render();
+        }
       },
     },
     {
@@ -190,6 +196,7 @@ export async function openCategoryMenu(id) {
           try {
             await db.moveCategory(id, target, 9999);
             toast('已移动');
+            render();
           } catch (e) {
             toast(e.message || '移动失败');
           }

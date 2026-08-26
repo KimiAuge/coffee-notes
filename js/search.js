@@ -46,7 +46,7 @@ function snippet(text, q, radius = 18) {
 
 export async function renderSearch(main, q = null) {
   setHeader('搜索', []);
-  setBack(false);
+  setBack(true);
   setFab(null);
   const input = document.getElementById('search-input');
   const clearBtn = document.getElementById('btn-clear-search');

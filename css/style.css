@@ -51,11 +51,13 @@ input, textarea { font: inherit; color: inherit; }
   display: flex; align-items: center; gap: 8px;
   background: #fff; border-radius: 22px; padding: 6px 12px;
 }
-.search-ico { font-size: 14px; opacity: 0.5; }
+.search-ico { font-size: 14px; color: var(--text-secondary); }
 #search-input {
   flex: 1; border: none; outline: none; background: transparent;
   font-size: 15px; padding: 4px 0; min-width: 0;
+  color: var(--text);
 }
+#search-input::placeholder { color: #8A9990; }
 #search-input::-webkit-search-cancel-button { display: none; }
 
 /* ---------- 主区域 ---------- */
