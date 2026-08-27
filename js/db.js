@@ -47,8 +47,10 @@ export function getChildren(parentId) {
 // 从根到该分类的完整链路（面包屑用）
 export async function getPath(id) {
   const chain = [];
+  const seen = new Set(); // 防环：数据异常出现循环父子关系时不会死循环
   let cur = await db.categories.get(id);
-  while (cur) {
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
     chain.unshift(cur);
     cur = cur.parentId ? await db.categories.get(cur.parentId) : null;
   }

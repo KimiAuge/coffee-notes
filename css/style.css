@@ -117,6 +117,18 @@ input, textarea { font: inherit; color: inherit; }
 .sort-arrows button:active { background: var(--primary); color: #fff; }
 .card.colored .sort-arrows button { background: rgba(255, 255, 255, 0.25); color: inherit; }
 .sortable-ghost { opacity: 0.35; }
+/* 管理排序模式下的笔记行 ▲▼ 按钮 */
+.list-row.managing { position: relative; padding-right: 78px; }
+.row-arrows {
+  position: absolute; top: 10px; right: 8px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.row-arrows button {
+  width: 32px; height: 26px; border-radius: 8px;
+  background: var(--primary-soft); color: var(--primary); font-size: 11px;
+  display: flex; align-items: center; justify-content: center;
+}
+.row-arrows button:active { background: var(--primary); color: #fff; }
 /* 批量删除选择模式 */
 .grid.selecting .more { display: none; }
 .sel-badge {

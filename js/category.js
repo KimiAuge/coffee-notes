@@ -143,17 +143,17 @@ async function renderContent(main, categoryId) {
     ])}
     ${manageMode ? `
       <div class="manage-bar">
-        <span>按住 ⣿ 拖动排序，或点 ▲▼ 调整顺序</span>
+        <span>子分类卡片：按住 ⣿ 拖动或点 ▲▼；笔记：点 ▲▼ 调整顺序</span>
         <button class="btn ghost" data-done>完成</button>
       </div>` : ''}
-    ${!manageMode && children.length ? '<h2 class="list-title">子分类</h2>' : ''}
+    ${!selectMode && children.length ? '<h2 class="list-title">子分类</h2>' : ''}
     <div class="grid ${manageMode ? 'managing' : ''} ${selectMode ? 'selecting' : ''}" data-grid data-parent="${categoryId}">
       ${childrenWithCounts.map((c) => categoryCardHtml(c, manageMode)).join('')}
     </div>
     ${selectMode ? batchBarHtml() : ''}
-    ${!manageMode && !selectMode && entries.length ? '<h2 class="list-title">笔记</h2>' : ''}
-    ${!manageMode && !selectMode ? (await entriesHtml(entries)).join('') : ''}
-    ${!manageMode && !selectMode && !children.length && !entries.length
+    ${!selectMode && entries.length ? '<h2 class="list-title">笔记</h2>' : ''}
+    ${!selectMode ? (await entriesHtml(entries, manageMode)).join('') : ''}
+    ${!children.length && !entries.length
       ? emptyState('这个分类还是空的\n点击右下角 ＋ 添加内容')
       : ''}
   `;
@@ -177,7 +177,15 @@ async function renderContent(main, categoryId) {
     if (down) down.onclick = (e) => { e.stopPropagation(); moveOne(el.dataset.id, +1); };
   });
   main.querySelectorAll('.list-row').forEach((el) => {
-    el.onclick = () => navigate(`#/entry/${el.dataset.id}`);
+    el.onclick = () => {
+      if (manageMode || selectMode) return;
+      navigate(`#/entry/${el.dataset.id}`);
+    };
+    // 笔记 ▲▼ 排序
+    const up = el.querySelector('[data-up-e]');
+    if (up) up.onclick = (e) => { e.stopPropagation(); moveEntryOne(el.dataset.id, -1); };
+    const down = el.querySelector('[data-down-e]');
+    if (down) down.onclick = (e) => { e.stopPropagation(); moveEntryOne(el.dataset.id, +1); };
   });
   if (manageMode) initSortable(main);
 }
@@ -215,19 +223,24 @@ export function categoryCardHtml(c, managing = false) {
     </div>`;
 }
 
-async function entriesHtml(entries) {
+async function entriesHtml(entries, managing = false) {
   const rows = [];
   for (const e of entries) {
     const img = await db.getFirstImage(e.id);
     const preview = String(e.notes || e.ingredients || e.steps || '').slice(0, 50);
     rows.push(`
-      <button class="list-row" data-id="${e.id}">
+      <div class="list-row ${managing ? 'managing' : ''}" role="button" tabindex="0" data-id="${e.id}">
+        ${managing ? `
+          <span class="row-arrows">
+            <button data-up-e="${e.id}" aria-label="上移">▲</button>
+            <button data-down-e="${e.id}" aria-label="下移">▼</button>
+          </span>` : ''}
         ${img ? `<img class="thumb" src="${imgUrl(img)}" alt="">` : '<span class="thumb ph">☕</span>'}
         <span class="info">
           <span class="name">${esc(e.name)}</span>
           ${preview ? `<span class="snippet">${esc(preview)}</span>` : ''}
         </span>
-      </button>`);
+      </div>`);
   }
   return rows;
 }
@@ -244,9 +257,23 @@ async function moveOne(id, delta) {
   renderContent(document.getElementById('app-main'), cat.parentId || '');
 }
 
+// ▲▼ 按钮给笔记排序（同一分类内）
+async function moveEntryOne(id, delta) {
+  const e = await db.getEntry(id);
+  if (!e) return;
+  const sibs = await db.getEntries(e.categoryId);
+  const idx = sibs.findIndex((s) => s.id === id);
+  const to = idx + delta;
+  if (idx < 0 || to < 0 || to >= sibs.length) return;
+  await db.moveEntry(id, e.categoryId, to);
+  renderContent(document.getElementById('app-main'), e.categoryId);
+}
+
 function initSortable(main) {
   const grid = main.querySelector('[data-grid]');
   if (!grid) return;
+  // 先销毁旧实例（▲▼ 排序会重建页面，避免残留拖拽实例干扰）
+  if (sortable) { try { sortable.destroy(); } catch { /* 忽略 */ } sortable = null; }
   try {
     sortable = Sortable.create(grid, {
       group: 'categories',
