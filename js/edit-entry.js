@@ -169,6 +169,7 @@ async function save() {
   collectFields();
   const e = form.entry;
   let entryId;
+  // 第一步：保存文字部分
   try {
     if (form.entryId) {
       await db.updateEntry(form.entryId, {
@@ -189,20 +190,26 @@ async function save() {
         categoryId: form.categoryId,
       });
       entryId = created.id;
+      form.entryId = created.id; // 图片保存失败后重试时，改为更新而不是重复新建
       const verify = await db.getEntry(entryId);
       const expectedName = String(e.name || '').trim() || '未命名笔记';
       if (!verify || verify.name !== expectedName || verify.steps !== e.steps) {
         throw new Error('保存校验未通过，请重试');
       }
     }
-    // 新增图片入库
+  } catch (err) {
+    toast('保存失败：' + (err.message || err));
+    return;
+  }
+  // 第二步：保存图片部分（出错单独提示，不吞掉原因）
+  try {
     const newImgs = [];
     for (const it of form.items.filter((x) => x.kind === 'pending')) {
+      if (!it.file || !it.file.blob) throw new Error('图片数据异常，请删掉该图片重新添加');
       const img = await db.addImage(entryId, {
         blob: it.file.blob, width: it.file.width, height: it.file.height,
       });
       newImgs.push(img.id);
-      releaseUrl(it.url);
     }
     // 已删图片清除
     const existingIds = new Set(form.items.filter((x) => x.kind === 'existing').map((x) => x.img.id));
@@ -218,10 +225,16 @@ async function save() {
       return newImgs.shift();
     });
     await db.reorderImages(entryId, ordered);
-    toast('已保存');
-    navigate(`#/entry/${entryId}`);
-    render(); // 双保险：个别设备上同页跳转不触发重绘时，也保证立即显示最新内容
+    // 图片读回校验：数量必须一致
+    const afterImgs = await db.getImages(entryId);
+    if (afterImgs.length !== ordered.length) throw new Error('图片数量校验不一致，请重试');
   } catch (err) {
-    toast('保存失败：' + (err.message || err));
+    toast('图片保存失败：' + (err.message || err) + '（文字已保存，可调整图片后再点保存）');
+    return;
   }
+  // 全部成功：释放预览用的临时地址
+  for (const it of form.items.filter((x) => x.kind === 'pending')) releaseUrl(it.url);
+  toast('已保存');
+  navigate(`#/entry/${entryId}`);
+  render(); // 双保险：个别设备上同页跳转不触发重绘时，也保证立即显示最新内容
 }

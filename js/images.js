@@ -48,9 +48,17 @@ export function pickImageFiles(capture = false) {
     input.accept = 'image/*';
     if (capture) input.setAttribute('capture', 'environment');
     else input.multiple = true;
-    input.onchange = () => resolve([...input.files]);
-    // 用户取消时不触发 onchange，通过窗口焦点变化兜底处理
-    window.addEventListener('focus', () => setTimeout(() => { if (!input.files.length) resolve([]); }, 500), { once: true });
+    // 必须先挂到页面上再触发点击：个别安卓 WebView 对游离 input 的 click() 不弹选择框
+    input.style.display = 'none';
+    document.body.appendChild(input);
+    const done = (files) => { input.remove(); resolve(files); };
+    input.onchange = () => done([...input.files]);
+    // 新版浏览器：用户取消会触发 cancel 事件
+    input.addEventListener('cancel', () => done([]), { once: true });
+    // 老设备兜底：窗口焦点恢复后仍未选择则视为取消
+    window.addEventListener('focus', () => setTimeout(() => {
+      if (input.isConnected && !input.files.length) done([]);
+    }, 500), { once: true });
     input.click();
   });
 }
