@@ -71,6 +71,7 @@ input, textarea { font: inherit; color: inherit; }
 .breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 13px; color: var(--text-secondary); margin-bottom: 12px; }
 .breadcrumb button { color: var(--primary); padding: 2px 4px; }
 .breadcrumb .sep { color: #B8C5BD; }
+.breadcrumb .crumb-cur { color: var(--text); font-weight: 600; padding: 2px 4px; }
 
 /* ---------- 分类卡片 ---------- */
 .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
@@ -102,7 +103,19 @@ input, textarea { font: inherit; color: inherit; }
 }
 .card.managing .handle { display: flex; }
 .card.managing .more { display: none; }
-.card.managing .name { padding-left: 46px; }
+.card.managing .name { padding-left: 46px; padding-right: 84px; }
+/* ▲▼ 按钮排序（管理模式下卡片右上角） */
+.card .sort-arrows { display: none; }
+.card.managing .sort-arrows {
+  position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 6px;
+}
+.sort-arrows button {
+  width: 32px; height: 26px; border-radius: 8px;
+  background: var(--primary-soft); color: var(--primary); font-size: 11px;
+  display: flex; align-items: center; justify-content: center;
+}
+.sort-arrows button:active { background: var(--primary); color: #fff; }
+.card.colored .sort-arrows button { background: rgba(255, 255, 255, 0.25); color: inherit; }
 .sortable-ghost { opacity: 0.35; }
 /* 批量删除选择模式 */
 .grid.selecting .more { display: none; }

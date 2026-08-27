@@ -2,7 +2,7 @@
 import { Sortable } from './vendor.js';
 import * as db from './db.js';
 import { navigate, render } from './router.js';
-import { setHeader, setBack, setFab, toast, emptyState, esc } from './ui.js';
+import { setHeader, setBack, setFab, toast, emptyState, esc, breadcrumbHtml, attachBreadcrumb } from './ui.js';
 import { imgUrl, ingestFile, pickImageFiles, releaseUrl } from './images.js';
 import { pickCategoryDialog } from './category.js';
 
@@ -11,7 +11,8 @@ let pendingSeq = 0;
 
 export async function renderEditEntry(main, { entryId = null, catId = null } = {}) {
   setHeader(entryId ? '编辑笔记' : '新建笔记', []);
-  setBack(true);
+  // 返回按钮 = 上一级：编辑页回到笔记详情，新建页回到所属分类（没选分类则回首页）
+  setBack(true, entryId ? `#/entry/${entryId}` : (catId ? `#/cat/${catId}` : '#/'));
   setFab(null);
 
   const cats = await db.getAllCategories();
@@ -19,7 +20,7 @@ export async function renderEditEntry(main, { entryId = null, catId = null } = {
     main.innerHTML = emptyState('还没有任何分类\n请先到首页创建分类，再添加笔记');
     return;
   }
-  form = { entryId, entry: null, items: [], categoryId: null };
+  form = { entryId, entry: null, items: [], categoryId: null, backHref: entryId ? `#/entry/${entryId}` : (catId ? `#/cat/${catId}` : '#/') };
 
   if (entryId) {
     const e = await db.getEntry(entryId);
@@ -50,7 +51,13 @@ async function renderForm() {
   const e = form.entry;
   const cat = await db.getCategory(form.categoryId);
   const catName = cat ? cat.name : '未选择';
+  const path = form.categoryId ? await db.getPath(form.categoryId) : [];
   main.innerHTML = `
+    ${breadcrumbHtml([
+      { label: '首页', hash: '#/' },
+      ...path.map((c) => ({ label: c.name, hash: `#/cat/${c.id}` })),
+      { label: form.entryId ? `编辑：${e.name}` : '新建笔记' },
+    ])}
     <div class="form">
       <div class="field">
         <label>名称</label>
@@ -136,9 +143,10 @@ async function renderForm() {
       form.items.sort((a, b) => keys.indexOf(a.key) - keys.indexOf(b.key));
     },
   });
-  // 保存 / 取消
-  main.querySelector('#btn-cancel').onclick = () => history.back();
+  // 保存 / 取消（取消 = 返回上一级，与左上角返回按钮一致）
+  main.querySelector('#btn-cancel').onclick = () => { location.hash = form.backHref; };
   main.querySelector('#btn-save').onclick = save;
+  attachBreadcrumb(main);
   document.getElementById('f-name').addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter') { ev.preventDefault(); save(); }
   });

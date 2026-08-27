@@ -4,7 +4,7 @@ import * as db from './db.js';
 import { navigate, render } from './router.js';
 import {
   setHeader, setBack, setFab, sheet, promptDialog, confirmDialog,
-  pickDialog, colorDialog, toast, emptyState, esc,
+  pickDialog, colorDialog, toast, emptyState, esc, breadcrumbHtml, attachBreadcrumb,
 } from './ui.js';
 import { imgUrl } from './images.js';
 
@@ -94,6 +94,9 @@ export async function renderCategory(main, categoryId) {
   beginPageRender();
   manageMode = false;
   sortable = null;
+  // 返回按钮 = 上一级分类（根分类则回首页），而不是历史后退
+  const crumbs = await db.getPath(categoryId);
+  setBack(true, crumbs.length > 1 ? `#/cat/${crumbs[crumbs.length - 2].id}` : '#/');
   setHeader(cat.name, [
     {
       id: 'sort', icon: '⣿', label: '管理排序',
@@ -104,7 +107,6 @@ export async function renderCategory(main, categoryId) {
       onClick: () => enterSelectMode(),
     },
   ]);
-  setBack(true);
   setFab(() => sheet([
     {
       label: '新建子分类',
@@ -135,13 +137,13 @@ async function renderContent(main, categoryId) {
   })));
 
   main.innerHTML = `
-    <div class="breadcrumb">
-      <button data-home>首页</button>
-      ${crumbs.slice(0, -1).map((c) => `<span class="sep">›</span><button data-cat="${c.id}">${esc(c.name)}</button>`).join('')}
-    </div>
+    ${breadcrumbHtml([
+      { label: '首页', hash: '#/' },
+      ...crumbs.map((c) => ({ label: c.name, hash: `#/cat/${c.id}` })),
+    ])}
     ${manageMode ? `
       <div class="manage-bar">
-        <span>按住卡片左上角手柄拖动排序</span>
+        <span>按住 ⣿ 拖动排序，或点 ▲▼ 调整顺序</span>
         <button class="btn ghost" data-done>完成</button>
       </div>` : ''}
     ${!manageMode && children.length ? '<h2 class="list-title">子分类</h2>' : ''}
@@ -156,10 +158,7 @@ async function renderContent(main, categoryId) {
       : ''}
   `;
 
-  main.querySelector('[data-home]').onclick = () => navigate('#/');
-  main.querySelectorAll('.breadcrumb [data-cat]').forEach((b) => {
-    b.onclick = () => navigate(`#/cat/${b.dataset.cat}`);
-  });
+  attachBreadcrumb(main);
   const doneBtn = main.querySelector('[data-done]');
   if (doneBtn) doneBtn.onclick = () => toggleManage(categoryId);
   attachBatchHandlers(main);
@@ -171,6 +170,11 @@ async function renderContent(main, categoryId) {
     };
     const more = el.querySelector('.more');
     if (more) more.onclick = (e) => { e.stopPropagation(); openCategoryMenu(el.dataset.id); };
+    // ▲▼ 按钮排序（比拖拽更可靠，任何设备都能用）
+    const up = el.querySelector('[data-up]');
+    if (up) up.onclick = (e) => { e.stopPropagation(); moveOne(el.dataset.id, -1); };
+    const down = el.querySelector('[data-down]');
+    if (down) down.onclick = (e) => { e.stopPropagation(); moveOne(el.dataset.id, +1); };
   });
   main.querySelectorAll('.list-row').forEach((el) => {
     el.onclick = () => navigate(`#/entry/${el.dataset.id}`);
@@ -200,7 +204,11 @@ export function categoryCardHtml(c, managing = false) {
     <div class="card ${c.color ? 'colored' : ''} ${managing ? 'managing' : ''}" role="button" tabindex="0" data-id="${c.id}"${style}>
       ${badge}
       ${managing
-        ? '<span class="handle">⣿</span>'
+        ? `<span class="handle">⣿</span>
+           <span class="sort-arrows">
+             <button data-up="${c.id}" aria-label="上移">▲</button>
+             <button data-down="${c.id}" aria-label="下移">▼</button>
+           </span>`
         : `<button class="more" data-more="${c.id}" aria-label="更多">⋯</button>`}
       <div class="name">${esc(c.name)}</div>
       <div class="meta">${c.cats} 个子分类 · ${c.entries} 条笔记</div>
@@ -224,23 +232,41 @@ async function entriesHtml(entries) {
   return rows;
 }
 
+// ▲▼ 按钮排序：把某个分类向上/下移动一位（同层内）
+async function moveOne(id, delta) {
+  const cat = await db.getCategory(id);
+  if (!cat) return;
+  const sibs = await db.getChildren(cat.parentId);
+  const idx = sibs.findIndex((s) => s.id === id);
+  const to = idx + delta;
+  if (idx < 0 || to < 0 || to >= sibs.length) return;
+  await db.moveCategory(id, cat.parentId, to);
+  renderContent(document.getElementById('app-main'), cat.parentId || '');
+}
+
 function initSortable(main) {
   const grid = main.querySelector('[data-grid]');
   if (!grid) return;
-  sortable = Sortable.create(grid, {
-    group: 'categories',
-    handle: '.handle',
-    animation: 150,
-    onEnd: async (evt) => {
-      const id = evt.item.dataset.id;
-      const parent = grid.dataset.parent;
-      try {
-        await db.moveCategory(id, parent, evt.newIndex);
-      } catch (e) {
-        toast(e.message || '移动失败');
-      }
-    },
-  });
+  try {
+    sortable = Sortable.create(grid, {
+      group: 'categories',
+      handle: '.handle',
+      animation: 150,
+      onEnd: async (evt) => {
+        const id = evt.item.dataset.id;
+        // 以实际落下的网格为准（跨分类拖拽时 evt.to 是目标网格，不是起始网格）
+        const parent = (evt.to && evt.to.dataset.parent) || grid.dataset.parent || '';
+        try {
+          await db.moveCategory(id, parent, evt.newIndex);
+        } catch (e) {
+          toast(e.message || '移动失败');
+        }
+      },
+    });
+  } catch (e) {
+    sortable = null;
+    toast('当前设备不支持拖拽，可用 ▲▼ 按钮排序');
+  }
 }
 
 async function toggleManage(categoryId) {

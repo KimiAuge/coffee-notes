@@ -1,7 +1,7 @@
 // 笔记详情：图片轮播 + 配方/步骤/备注 + 编辑/移动/删除
 import * as db from './db.js';
 import { navigate } from './router.js';
-import { setHeader, setBack, setFab, confirmDialog, toast, emptyState, esc } from './ui.js';
+import { setHeader, setBack, setFab, confirmDialog, toast, emptyState, esc, breadcrumbHtml, attachBreadcrumb } from './ui.js';
 import { imgUrl, openZoom } from './images.js';
 import { pickCategoryDialog } from './category.js';
 
@@ -15,7 +15,8 @@ export async function renderEntryDetail(main, entryId) {
     return;
   }
   setHeader(e.name, []);
-  setBack(true);
+  // 返回按钮 = 回到所属分类（上一级），而不是历史后退
+  setBack(true, `#/cat/${e.categoryId}`);
   setFab(null);
   const [path, images] = await Promise.all([
     db.getPath(e.categoryId),
@@ -27,10 +28,11 @@ export async function renderEntryDetail(main, entryId) {
   if (e.notes) sections.push(`<section class="section"><h3>📝 备注</h3><div class="content">${esc(e.notes)}</div></section>`);
 
   main.innerHTML = `
-    <div class="breadcrumb">
-      <button data-home>首页</button>
-      ${path.slice(0, -1).map((c) => `<span class="sep">›</span><button data-cat="${c.id}">${esc(c.name)}</button>`).join('')}
-    </div>
+    ${breadcrumbHtml([
+      { label: '首页', hash: '#/' },
+      ...path.map((c) => ({ label: c.name, hash: `#/cat/${c.id}` })),
+      { label: e.name },
+    ])}
     ${images.length ? `
       <div class="carousel">
         ${images.map((i) => `<img src="${imgUrl(i)}" alt="" data-zoom>`).join('')}
@@ -43,10 +45,7 @@ export async function renderEntryDetail(main, entryId) {
       <button class="btn danger" data-act="del">删除</button>
     </div>`;
 
-  main.querySelector('[data-home]').onclick = () => navigate('#/');
-  main.querySelectorAll('.breadcrumb [data-cat]').forEach((b) => {
-    b.onclick = () => navigate(`#/cat/${b.dataset.cat}`);
-  });
+  attachBreadcrumb(main);
   main.querySelectorAll('.carousel img').forEach((i) => {
     i.onclick = () => openZoom(i.src);
   });

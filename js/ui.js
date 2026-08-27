@@ -158,14 +158,32 @@ export function setHeader(title, actions = []) {
   });
 }
 
-export function setBack(show) {
+// 返回按钮：默认跳「上一级」页面（href 由各页面传入）；没传时退回历史
+export function setBack(show, href = null) {
   const b = document.getElementById('btn-back');
   b.hidden = !show;
-  b.onclick = () => history.back();
+  b.onclick = () => { if (href) location.hash = href; else history.back(); };
   // 返回按钮旁边：返回首页按钮（首页上自动隐藏）
   const h = document.getElementById('btn-home');
   h.hidden = !show;
   h.onclick = () => { location.hash = '#/'; };
+}
+
+// 面包屑索引：每一项都可点（最后一项是当前页，只显示不可点）
+export function breadcrumbHtml(items) {
+  const last = items[items.length - 1];
+  return `
+    <div class="breadcrumb">
+      ${items.slice(0, -1).map((c) => `<button data-nav="${esc(c.hash)}">${esc(c.label)}</button>`).join('<span class="sep">›</span>')}
+      ${items.length > 1 ? '<span class="sep">›</span>' : ''}
+      <span class="crumb-cur">${esc(last.label)}</span>
+    </div>`;
+}
+
+export function attachBreadcrumb(main) {
+  main.querySelectorAll('.breadcrumb [data-nav]').forEach((b) => {
+    b.onclick = () => { location.hash = b.dataset.nav; };
+  });
 }
 
 // ---------- 悬浮按钮 ----------

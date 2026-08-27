@@ -1,15 +1,17 @@
 // 设置页：备份/恢复、示例数据、统计、关于
 import * as db from './db.js';
 import { navigate } from './router.js';
-import { setHeader, setBack, setFab, toast } from './ui.js';
+import { setHeader, setBack, setFab, toast, breadcrumbHtml, attachBreadcrumb } from './ui.js';
 import { exportBackup, importBackup } from './backup.js';
 
 export async function renderSettings(main) {
   setHeader('设置', []);
-  setBack(true);
+  // 返回按钮 = 回首页（上一级），而不是历史后退
+  setBack(true, '#/');
   setFab(null);
   const stats = await db.getStats();
   main.innerHTML = `
+    ${breadcrumbHtml([{ label: '首页', hash: '#/' }, { label: '设置' }])}
     <div class="setting-group-title">数据</div>
     <div class="setting-list">
       <button class="setting-item" id="s-export">导出备份<span class="val">保存到文件/分享</span></button>
@@ -32,6 +34,7 @@ export async function renderSettings(main) {
       </span>
     </div>`;
 
+  attachBreadcrumb(main);
   main.querySelector('#s-export').onclick = () => exportBackup();
   main.querySelector('#s-import').onclick = () => {
     const input = document.createElement('input');

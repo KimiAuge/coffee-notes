@@ -2,7 +2,7 @@
 import * as db from './db.js';
 import { state, setQuery } from './store.js';
 import { navigate } from './router.js';
-import { esc, setHeader, setBack, setFab } from './ui.js';
+import { esc, setHeader, setBack, setFab, breadcrumbHtml, attachBreadcrumb } from './ui.js';
 import { imgUrl } from './images.js';
 
 let index = [];
@@ -46,8 +46,10 @@ function snippet(text, q, radius = 18) {
 
 export async function renderSearch(main, q = null) {
   setHeader('搜索', []);
-  setBack(true);
+  // 返回按钮 = 回首页（上一级），而不是历史后退
+  setBack(true, '#/');
   setFab(null);
+  const crumb = breadcrumbHtml([{ label: '首页', hash: '#/' }, { label: '搜索' }]);
   const input = document.getElementById('search-input');
   const clearBtn = document.getElementById('btn-clear-search');
   if (q !== null) {
@@ -57,14 +59,16 @@ export async function renderSearch(main, q = null) {
   clearBtn.hidden = !state.query;
 
   if (!state.query.trim()) {
-    main.innerHTML = '<div class="search-hint">输入关键字，搜索所有笔记的名称、配方、步骤和备注</div>';
+    main.innerHTML = crumb + '<div class="search-hint">输入关键字，搜索所有笔记的名称、配方、步骤和备注</div>';
+    attachBreadcrumb(main);
     return;
   }
   if (dirty) await rebuild();
   const ql = state.query.toLowerCase();
   const hits = index.filter((x) => x.text.includes(ql));
   if (!hits.length) {
-    main.innerHTML = `<div class="search-hint">没有找到与「${esc(state.query)}」相关的内容</div>`;
+    main.innerHTML = crumb + `<div class="search-hint">没有找到与「${esc(state.query)}」相关的内容</div>`;
+    attachBreadcrumb(main);
     return;
   }
   const rows = [];
@@ -85,7 +89,8 @@ export async function renderSearch(main, q = null) {
         </span>
       </button>`);
   }
-  main.innerHTML = `<div class="result-count">找到 ${hits.length} 条结果</div>` + rows.join('');
+  main.innerHTML = crumb + `<div class="result-count">找到 ${hits.length} 条结果</div>` + rows.join('');
+  attachBreadcrumb(main);
   main.querySelectorAll('.result-row').forEach((b) => {
     b.onclick = () => navigate(`#/entry/${b.dataset.id}`);
   });
