@@ -1,7 +1,7 @@
 // 新建/编辑笔记表单：文字字段 + 图片（拍照/相册/拖拽排序/删除）+ 分类选择
 import { Sortable } from './vendor.js';
 import * as db from './db.js';
-import { navigate } from './router.js';
+import { navigate, render } from './router.js';
 import { setHeader, setBack, setFab, toast, emptyState, esc } from './ui.js';
 import { imgUrl, ingestFile, pickImageFiles, releaseUrl } from './images.js';
 import { pickCategoryDialog } from './category.js';
@@ -168,12 +168,24 @@ async function save() {
         categoryId: form.categoryId,
       });
       entryId = form.entryId;
+      // 保存后读回校验：万一写入异常，立即明确提示，而不是静默丢失
+      const verify = await db.getEntry(entryId);
+      const expectedName = String(e.name || '').trim() || '未命名笔记';
+      if (!verify || verify.name !== expectedName || verify.ingredients !== e.ingredients
+        || verify.steps !== e.steps || verify.notes !== e.notes) {
+        throw new Error('保存校验未通过，请重试');
+      }
     } else {
       const created = await db.createEntry({
         name: e.name, ingredients: e.ingredients, steps: e.steps, notes: e.notes,
         categoryId: form.categoryId,
       });
       entryId = created.id;
+      const verify = await db.getEntry(entryId);
+      const expectedName = String(e.name || '').trim() || '未命名笔记';
+      if (!verify || verify.name !== expectedName || verify.steps !== e.steps) {
+        throw new Error('保存校验未通过，请重试');
+      }
     }
     // 新增图片入库
     const newImgs = [];
@@ -200,6 +212,7 @@ async function save() {
     await db.reorderImages(entryId, ordered);
     toast('已保存');
     navigate(`#/entry/${entryId}`);
+    render(); // 双保险：个别设备上同页跳转不触发重绘时，也保证立即显示最新内容
   } catch (err) {
     toast('保存失败：' + (err.message || err));
   }

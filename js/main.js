@@ -45,7 +45,16 @@ clearBtn.addEventListener('click', () => {
   input.focus();
 });
 
-// 离线缓存（PWA）
-if ('serviceWorker' in navigator) {
+// 离线缓存（PWA）：只在浏览器/网页版启用。
+// 安卓 App 内资源本来就打包在本机、无需缓存；若启用，旧缓存文件可能导致页面新旧代码混杂、行为异常。
+// 旧版本曾在 App 内注册过缓存，这里主动卸载掉，避免残留继续拦截资源。
+const isNativeApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+if (isNativeApp) {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.getRegistrations()
+      .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+      .catch(() => {});
+  }
+} else if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
