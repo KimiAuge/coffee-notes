@@ -203,31 +203,7 @@ async function save() {
   }
   // 第二步：保存图片部分（出错单独提示，不吞掉原因）
   try {
-    const newImgs = [];
-    for (const it of form.items.filter((x) => x.kind === 'pending')) {
-      if (!it.file || !it.file.blob) throw new Error('图片数据异常，请删掉该图片重新添加');
-      const img = await db.addImage(entryId, {
-        blob: it.file.blob, width: it.file.width, height: it.file.height,
-      });
-      newImgs.push(img.id);
-    }
-    // 已删图片清除
-    const existingIds = new Set(form.items.filter((x) => x.kind === 'existing').map((x) => x.img.id));
-    if (form.entryId) {
-      const stored = await db.getImages(entryId);
-      for (const s of stored) {
-        if (!existingIds.has(s.id)) await db.deleteImage(s.id);
-      }
-    }
-    // 按当前顺序重排（含新图）
-    const ordered = form.items.map((it) => {
-      if (it.kind === 'existing') return it.img.id;
-      return newImgs.shift();
-    });
-    await db.reorderImages(entryId, ordered);
-    // 图片读回校验：数量必须一致
-    const afterImgs = await db.getImages(entryId);
-    if (afterImgs.length !== ordered.length) throw new Error('图片数量校验不一致，请重试');
+    await saveImages(form, entryId);
   } catch (err) {
     toast('图片保存失败：' + (err.message || err) + '（文字已保存，可调整图片后再点保存）');
     return;
@@ -237,4 +213,34 @@ async function save() {
   toast('已保存');
   navigate(`#/entry/${entryId}`);
   render(); // 双保险：个别设备上同页跳转不触发重绘时，也保证立即显示最新内容
+}
+
+// 保存图片（独立成函数，便于自动化测试）：加新图 → 删被移除的旧图 → 重排 → 数量校验
+export async function saveImages(form, entryId) {
+  const newImgs = [];
+  for (const it of form.items.filter((x) => x.kind === 'pending')) {
+    if (it.savedId) { newImgs.push(it.savedId); continue; } // 上次已存过：重试不再重复添加
+    if (!it.file || !it.file.blob) throw new Error('图片数据异常，请删掉该图片重新添加');
+    const img = await db.addImage(entryId, {
+      blob: it.file.blob, width: it.file.width, height: it.file.height,
+    });
+    it.savedId = img.id; // 记录已存：保存失败重试时改为直接使用，不重复入库
+    newImgs.push(img.id);
+  }
+  // 清除被用户移除的旧图（刚添加的新图不在清除范围内，不能误删）
+  const newIds = new Set(newImgs);
+  const existingIds = new Set(form.items.filter((x) => x.kind === 'existing').map((x) => x.img.id));
+  const stored = await db.getImages(entryId);
+  for (const s of stored) {
+    if (!existingIds.has(s.id) && !newIds.has(s.id)) await db.deleteImage(s.id);
+  }
+  // 按当前顺序重排（含新图）
+  const ordered = form.items.map((it) => {
+    if (it.kind === 'existing') return it.img.id;
+    return it.savedId;
+  });
+  await db.reorderImages(entryId, ordered);
+  // 图片读回校验：数量必须一致
+  const afterImgs = await db.getImages(entryId);
+  if (afterImgs.length !== ordered.length) throw new Error('图片数量校验不一致，请重试');
 }
