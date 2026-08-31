@@ -167,6 +167,10 @@ input, textarea { font: inherit; color: inherit; }
 }
 .list-row .info { flex: 1; min-width: 0; }
 .list-row .name { font-weight: 600; }
+.list-row .path {
+  display: block; font-size: 12px; color: var(--primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .list-row .snippet {
   display: block; font-size: 12px; color: var(--text-secondary);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;

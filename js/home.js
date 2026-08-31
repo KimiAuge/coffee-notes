@@ -1,11 +1,12 @@
-// 首页：顶级分类网格
+// 首页：顶级分类网格 + 全部笔记列表
 import * as db from './db.js';
 import { navigate, render } from './router.js';
-import { setHeader, setBack, setFab, sheet, promptDialog, emptyState } from './ui.js';
+import { setHeader, setBack, setFab, sheet, promptDialog, emptyState, esc } from './ui.js';
 import {
   openCategoryMenu, categoryCardHtml, selectMode, enterSelectMode,
   beginPageRender, toggleSelect, batchBarHtml, attachBatchHandlers,
 } from './category.js';
+import { imgUrl } from './images.js';
 
 export async function renderHome(main) {
   beginPageRender();
@@ -37,9 +38,40 @@ export async function renderHome(main) {
     const { cats, entries } = await db.getCategoryCounts(c.id);
     cards.push(categoryCardHtml({ ...c, cats, entries }, false));
   }
+  // 全部笔记：最近更新的排前面，行内显示所属分类路径，点开直达
+  const allEntries = await db.getAllEntries();
+  allEntries.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const catsById = new Map((await db.getAllCategories()).map((c) => [c.id, c]));
+  const pathOf = (categoryId) => {
+    const parts = [];
+    const seen = new Set(); // 防环：数据异常时不会死循环
+    let cur = catsById.get(categoryId);
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      parts.unshift(cur.name);
+      cur = cur.parentId ? catsById.get(cur.parentId) : null;
+    }
+    return parts.join(' › ');
+  };
+  const noteRows = [];
+  for (const e of allEntries) {
+    const img = await db.getFirstImage(e.id);
+    const preview = String(e.notes || e.ingredients || e.steps || '').slice(0, 50);
+    noteRows.push(`
+      <div class="list-row" role="button" tabindex="0" data-id="${e.id}">
+        ${img ? `<img class="thumb" src="${imgUrl(img)}" alt="">` : '<span class="thumb ph">☕</span>'}
+        <span class="info">
+          <span class="name">${esc(e.name)}</span>
+          <span class="path">${esc(pathOf(e.categoryId))}</span>
+          ${preview ? `<span class="snippet">${esc(preview)}</span>` : ''}
+        </span>
+      </div>`);
+  }
   main.innerHTML = `
     <div class="grid ${selectMode ? 'selecting' : ''}">${cards.join('')}</div>
-    ${selectMode ? batchBarHtml() : ''}`;
+    ${selectMode ? batchBarHtml() : ''}
+    ${!selectMode && noteRows.length ? '<h2 class="list-title">全部笔记</h2>' : ''}
+    ${!selectMode ? noteRows.join('') : ''}`;
   attachBatchHandlers(main);
   main.querySelectorAll('.card').forEach((el) => {
     el.onclick = () => {
@@ -51,5 +83,8 @@ export async function renderHome(main) {
       e.stopPropagation();
       openCategoryMenu(el.dataset.id);
     };
+  });
+  main.querySelectorAll('.list-row').forEach((el) => {
+    el.onclick = () => navigate(`#/entry/${el.dataset.id}`);
   });
 }
