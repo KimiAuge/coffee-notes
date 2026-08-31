@@ -95,6 +95,47 @@ export function pickDialog({ title, options, selected = null }) {
   });
 }
 
+// 多选选项对话框（笔记选多个分类）：点选项切换 ✓，点「确定」返回数组，取消返回 null。
+// 返回顺序 = 点击顺序（第一个 = 主分类）
+export function pickMultiDialog({ title, options, selected = [], hint = '' }) {
+  return new Promise((resolve) => {
+    const sel = [...selected];
+    const isSel = (v) => sel.includes(v);
+    const renderList = (list) => {
+      list.innerHTML = options.map((o) => `
+        <button class="pick-item ${isSel(o.value) ? 'sel' : ''}" data-v="${esc(o.value)}" style="padding-left:${12 + o.depth * 20}px">
+          <span class="check">${isSel(o.value) ? '✓' : '○'}</span>${o.depth ? '└ ' : ''}${esc(o.label)}
+        </button>`).join('') || '<div class="search-hint">没有可选项</div>';
+      list.querySelectorAll('.pick-item').forEach((b) => {
+        b.onclick = () => {
+          const v = b.dataset.v;
+          const i = sel.indexOf(v);
+          if (i >= 0) sel.splice(i, 1);
+          else sel.push(v); // 点击顺序即分类顺序（先点的为主分类）
+          renderList(list);
+          confirm.textContent = sel.length ? `确定（已选 ${sel.length} 个）` : '确定';
+        };
+      });
+    };
+    const ov = openOverlay(`
+      <div class="dialog">
+        <h2>${esc(title)}</h2>
+        ${hint ? `<div class="dialog-hint">${esc(hint)}</div>` : ''}
+        <div class="pick-list"></div>
+        <div class="dialog-actions">
+          <button class="btn ghost" data-act="no">取消</button>
+          <button class="btn primary" data-act="yes">确定${sel.length ? `（已选 ${sel.length} 个）` : ''}</button>
+        </div>
+      </div>`);
+    const confirm = ov.querySelector('[data-act="yes"]');
+    renderList(ov.querySelector('.pick-list'));
+    const close = (v) => { closeOverlay(); resolve(v); };
+    ov.querySelector('[data-act="no"]').onclick = () => close(null);
+    confirm.onclick = () => close(sel.length ? [...sel] : null);
+    ov.onclick = (e) => { if (e.target === ov) close(null); };
+  });
+}
+
 // 颜色选择对话框（返回色值；null=取消，''=恢复默认）
 export function colorDialog({ title = '更改颜色', selected = '' }) {
   const palette = [

@@ -21,11 +21,15 @@ async function rebuild() {
     }
     return parts.join(' › ');
   };
-  index = entries.map((e) => ({
-    entry: e,
-    path: pathOf(e.categoryId),
-    text: [e.name, e.ingredients, e.steps, e.notes].join('\n').toLowerCase(),
-  }));
+  index = entries.map((e) => {
+    // 主分类 = categoryIds 第一个；在多个分类的标注数量
+    const primary = e.categoryIds?.[0] || e.categoryId || '';
+    return {
+      entry: e,
+      path: pathOf(primary) + ((e.categoryIds?.length || 0) > 1 ? ` 等${e.categoryIds.length}个分类` : ''),
+      text: [e.name, e.ingredients, e.steps, e.notes].join('\n').toLowerCase(),
+    };
+  });
   dirty = false;
 }
 

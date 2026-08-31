@@ -8,6 +8,21 @@ db.version(1).stores({
   images: 'id, entryId, sortOrder',
   meta: 'key',
 });
+// v2：一条笔记可以属于多个分类——categoryId 单值 升级为 categoryIds 数组（多值索引 *）
+db.version(2).stores({
+  categories: 'id, parentId, sortOrder',
+  entries: 'id, *categoryIds, sortOrder',
+  images: 'id, entryId, sortOrder',
+  meta: 'key',
+}).upgrade(async (tx) => {
+  await tx.table('entries').toCollection().modify((e) => {
+    const list = (Array.isArray(e.categoryIds) && e.categoryIds.length)
+      ? e.categoryIds.map(String)
+      : (e.categoryId ? [String(e.categoryId)] : []);
+    delete e.categoryId;
+    e.categoryIds = list;
+  });
+});
 
 // ---------- 数据变更通知（搜索索引等依赖） ----------
 const listeners = [];
@@ -103,43 +118,71 @@ export async function moveCategory(id, newParentId, newIndex) {
   notify();
 }
 
-// 删除前的统计（确认框显示用）
-export async function countCascade(id) {
-  const catIds = [id, ...(await getDescendantIds(id))];
-  const entries = await db.entries.where('categoryId').anyOf(catIds).count();
-  return { categories: catIds.length, entries };
+// 找出所有「属于待删分类」的笔记（多分类笔记只算一次）
+async function entriesInAnyOf(catIds) {
+  const found = new Map();
+  for (const cid of catIds) {
+    const es = await db.entries.where('categoryIds').equals(cid).toArray();
+    for (const e of es) if (!found.has(e.id)) found.set(e.id, e);
+  }
+  return [...found.values()];
 }
 
-// 删除分类及其全部子孙、笔记、图片
+// 删除前的统计（确认框显示用）：entries = 会被彻底删除的笔记数，keep = 还有其他分类、会保留的笔记数
+export async function countCascade(id) {
+  const catIds = [id, ...(await getDescendantIds(id))];
+  const delSet = new Set(catIds);
+  let entries = 0;
+  let keep = 0;
+  for (const e of await entriesInAnyOf(catIds)) {
+    const remain = (e.categoryIds || []).filter((c) => !delSet.has(c));
+    if (remain.length) keep++;
+    else entries++;
+  }
+  return { categories: catIds.length, entries, keep };
+}
+
+// 删除分类及其全部子孙；笔记在别的分类还有的只去掉这个分类，一个分类都不剩的连同图片删除
 export async function deleteCategory(id) {
   const cat = await db.categories.get(id);
   const catIds = [id, ...(await getDescendantIds(id))];
-  const entryObjs = await db.entries.where('categoryId').anyOf(catIds).toArray();
-  const entryIds = entryObjs.map((e) => e.id);
+  const delSet = new Set(catIds);
+  const deleteIds = [];
+  const updateOps = [];
+  for (const e of await entriesInAnyOf(catIds)) {
+    const remain = (e.categoryIds || []).filter((c) => !delSet.has(c));
+    if (remain.length) updateOps.push(() => db.entries.update(e.id, { categoryIds: remain, updatedAt: Date.now() }));
+    else deleteIds.push(e.id);
+  }
   await db.transaction('rw', db.categories, db.entries, db.images, async () => {
     await db.categories.bulkDelete(catIds);
-    await db.entries.bulkDelete(entryIds);
-    if (entryIds.length) await db.images.where('entryId').anyOf(entryIds).delete();
+    for (const op of updateOps) await op();
+    await db.entries.bulkDelete(deleteIds);
+    if (deleteIds.length) await db.images.where('entryId').anyOf(deleteIds).delete();
   });
   if (cat) await renumberCategories(cat.parentId || '');
   notify();
-  return { categories: catIds.length, entries: entryIds.length };
+  return { categories: catIds.length, entries: deleteIds.length };
 }
 
 export async function getCategoryCounts(id) {
   const [cats, entries] = await Promise.all([
     db.categories.where('parentId').equals(id).count(),
-    db.entries.where('categoryId').equals(id).count(),
+    db.entries.where('categoryIds').equals(id).count(),
   ]);
   return { cats, entries };
 }
 
 // ---------- 笔记 ----------
-export async function createEntry({ name, ingredients = '', steps = '', notes = '', categoryId }) {
-  const siblings = await db.entries.where('categoryId').equals(categoryId).sortBy('sortOrder');
+// categoryIds 数组：第一个是主分类（首页/搜索显示它的路径）；兼容旧参数 categoryId
+export async function createEntry({ name, ingredients = '', steps = '', notes = '', categoryIds = null, categoryId = null }) {
+  const cats = (Array.isArray(categoryIds) && categoryIds.length) ? categoryIds
+    : (categoryId ? [categoryId] : []);
+  const primary = cats[0] || '';
+  const siblings = primary ? await db.entries.where('categoryIds').equals(primary).sortBy('sortOrder') : [];
   const entry = {
     id: uid(), name: String(name || '').trim() || '未命名笔记',
-    ingredients, steps, notes, categoryId,
+    ingredients, steps, notes, categoryIds: cats,
     sortOrder: siblings.length, createdAt: Date.now(), updatedAt: Date.now(),
   };
   await db.entries.add(entry);
@@ -163,7 +206,7 @@ export async function setEntryPinned(id, pinned) {
 export function getEntry(id) { return db.entries.get(id); }
 export function getAllEntries() { return db.entries.toArray(); }
 export function getEntries(categoryId) {
-  return db.entries.where('categoryId').equals(categoryId).sortBy('sortOrder');
+  return db.entries.where('categoryIds').equals(categoryId).sortBy('sortOrder');
 }
 
 export async function deleteEntry(id) {
@@ -172,32 +215,36 @@ export async function deleteEntry(id) {
     await db.entries.delete(id);
     await db.images.where('entryId').equals(id).delete();
   });
-  if (entry?.categoryId) await renumberEntries(entry.categoryId);
+  const primary = entry?.categoryIds?.[0] || entry?.categoryId;
+  if (primary) await renumberEntries(primary);
   notify();
 }
 
 async function renumberEntries(categoryId) {
-  const sibs = await db.entries.where('categoryId').equals(categoryId).sortBy('sortOrder');
+  const sibs = await db.entries.where('categoryIds').equals(categoryId).sortBy('sortOrder');
   await Promise.all(sibs.map((e, i) => (e.sortOrder !== i ? db.entries.update(e.id, { sortOrder: i }) : null)));
 }
 
-// 移动笔记到其他分类
-export async function moveEntry(id, newCategoryId, newIndex) {
+// ▲▼ 排序：把笔记在指定分类内移动到新位置（不改变所属分类）
+export async function moveEntry(id, categoryId, newIndex) {
   await db.transaction('rw', db.entries, async () => {
     const e = await db.entries.get(id);
     if (!e) return;
-    const oldCat = e.categoryId;
-    const sibs = (await db.entries.where('categoryId').equals(newCategoryId).sortBy('sortOrder'))
+    const sibs = (await db.entries.where('categoryIds').equals(categoryId).sortBy('sortOrder'))
       .filter((x) => x.id !== id);
     const idx = Math.max(0, Math.min(newIndex, sibs.length));
     sibs.splice(idx, 0, e);
-    await Promise.all(sibs.map((x, i) => (
-      (x.id === id || x.sortOrder !== i || x.categoryId !== newCategoryId)
-        ? db.entries.update(x.id, { sortOrder: i, categoryId: newCategoryId, updatedAt: Date.now() })
-        : null
-    )));
-    if (oldCat !== newCategoryId) await renumberEntries(oldCat);
+    await Promise.all(sibs.map((x, i) => (x.sortOrder !== i ? db.entries.update(x.id, { sortOrder: i }) : null)));
   });
+  notify();
+}
+
+// 「移动到…」：把笔记改到另一个分类（替换原来的全部所属分类），追加到末尾
+export async function setEntryCategory(id, categoryId) {
+  const e = await db.entries.get(id);
+  if (!e) return;
+  const sibs = await db.entries.where('categoryIds').equals(categoryId).sortBy('sortOrder');
+  await db.entries.update(id, { categoryIds: [categoryId], sortOrder: sibs.length, updatedAt: Date.now() });
   notify();
 }
 
@@ -304,49 +351,49 @@ export async function seedDemo() {
   const iced = await createCategory({ name: '冰咖啡', parentId: cold.id });
 
   const e1 = await createEntry({
-    name: '热拿铁', categoryId: classic.id,
+    name: '热拿铁', categoryIds: [classic.id],
     ingredients: '浓缩咖啡 1 shot（约 30ml）\n全脂牛奶 200ml',
     steps: '1. 牛奶倒入奶缸，打发至 60–65℃，奶泡细腻有光泽\n2. 杯中萃取 1 shot 浓缩咖啡\n3. 打发好的牛奶缓缓倒入杯中，先融合再拉花',
     notes: '喜欢清爽口感可把全脂奶换成燕麦奶；冰饮做法：加冰、牛奶不加热',
   });
   const e2 = await createEntry({
-    name: '卡布奇诺', categoryId: classic.id,
+    name: '卡布奇诺', categoryIds: [classic.id],
     ingredients: '浓缩咖啡 1 shot\n牛奶 150ml\n可可粉少许',
     steps: '1. 牛奶打发至奶泡层较厚（约 1.5cm）\n2. 萃取浓缩咖啡\n3. 先倒牛奶，再盖上厚厚的奶泡\n4. 表面筛上少量可可粉',
     notes: '奶泡：咖啡：牛奶约为 1:1:1 是经典比例',
   });
   const e3 = await createEntry({
-    name: '美式咖啡', categoryId: classic.id,
+    name: '美式咖啡', categoryIds: [classic.id],
     ingredients: '浓缩咖啡 2 shot\n热水 300ml',
     steps: '1. 杯中加入 300ml 热水（约 85℃）\n2. 萃取 2 shot 浓缩咖啡直接落入水中',
     notes: '先水后咖啡能让油脂保留在表面；觉得苦可以减少一个 shot',
   });
   const e4 = await createEntry({
-    name: '焦糖玛奇朵', categoryId: special.id,
+    name: '焦糖玛奇朵', categoryIds: [special.id],
     ingredients: '浓缩咖啡 1 shot\n牛奶 200ml\n香草糖浆 2 泵\n焦糖酱 适量',
     steps: '1. 杯底挤入香草糖浆，倒入打发好的牛奶\n2. 缓慢淋入浓缩咖啡形成分层\n3. 表面用焦糖酱画井字格',
     notes: '「玛奇朵」意为烙印，浓缩咖啡淋在奶泡上留下印记',
   });
   const e5 = await createEntry({
-    name: '白摩卡', categoryId: special.id,
+    name: '白摩卡', categoryIds: [special.id],
     ingredients: '浓缩咖啡 1 shot\n牛奶 200ml\n白巧克力酱 2 泵\n鲜奶油 适量',
     steps: '1. 白巧克力酱加热，与浓缩咖啡混合\n2. 倒入打发牛奶\n3. 顶部挤上鲜奶油',
     notes: '白摩卡不含可可粉，甜度更高',
   });
   const e6 = await createEntry({
-    name: '冰美式', categoryId: iced.id,
+    name: '冰美式', categoryIds: [iced.id],
     ingredients: '浓缩咖啡 2 shot\n冰块 满杯\n常温水 150ml',
     steps: '1. 杯中加满冰块\n2. 倒入常温水\n3. 萃取 2 shot 浓缩咖啡淋在冰块上',
     notes: '先用冰水再倒浓缩可以锁住香气',
   });
   const e7 = await createEntry({
-    name: '冷萃咖啡', categoryId: iced.id,
+    name: '冷萃咖啡', categoryIds: [iced.id],
     ingredients: '咖啡粉（中粗研磨）60g\n常温水 600ml',
     steps: '1. 咖啡粉与水按 1:10 混合\n2. 密封冷藏浸泡 12–16 小时\n3. 用滤纸或滤布袋过滤出咖啡液\n4. 按喜好加水或牛奶稀释',
     notes: '冷萃咖啡液冷藏可保存 3–4 天；口感顺滑、酸苦都低',
   });
   const e8 = await createEntry({
-    name: '抹茶星冰乐', categoryId: frappe.id,
+    name: '抹茶星冰乐', categoryIds: [frappe.id, cold.id], // 多分类示例：星冰乐 同时也在 冷饮咖啡
     ingredients: '抹茶粉 2 茶匙\n牛奶 150ml\n冰块 1 杯\n糖浆 2 泵\n鲜奶油 适量',
     steps: '1. 抹茶粉用少量热水搅匀\n2. 与牛奶、冰块、糖浆一起放入搅拌机打碎\n3. 倒入杯中，顶部挤鲜奶油',
     notes: '抹茶粉易结块，一定要先化开再打',

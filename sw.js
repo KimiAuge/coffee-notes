@@ -1,5 +1,5 @@
 // 离线缓存：优先用网络，断网时用已缓存的内容
-const VERSION = 'coffee-notes-v4';
+const VERSION = 'coffee-notes-v5';
 const ASSETS = [
   './', './index.html', './css/style.css', './manifest.webmanifest',
   './js/main.js', './js/vendor.js', './js/db.js', './js/store.js',

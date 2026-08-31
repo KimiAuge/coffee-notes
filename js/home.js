@@ -57,12 +57,15 @@ export async function renderHome(main) {
   for (const e of allEntries) {
     const img = await db.getFirstImage(e.id);
     const preview = String(e.notes || e.ingredients || e.steps || '').slice(0, 50);
+    // 主分类 = categoryIds 第一个；在多个分类的标注数量
+    const primary = e.categoryIds?.[0] || e.categoryId || '';
+    const pathText = pathOf(primary) + ((e.categoryIds?.length || 0) > 1 ? ` 等${e.categoryIds.length}个分类` : '');
     noteRows.push(`
       <div class="list-row pinable ${e.pinned ? 'pinned' : ''}" role="button" tabindex="0" data-id="${e.id}">
         ${img ? `<img class="thumb" src="${imgUrl(img)}" alt="">` : '<span class="thumb ph">☕</span>'}
         <span class="info">
           <span class="name">${esc(e.name)}${e.pinned ? '<span class="pin-chip">置顶</span>' : ''}</span>
-          <span class="path">${esc(pathOf(e.categoryId))}</span>
+          <span class="path">${esc(pathText)}</span>
           ${preview ? `<span class="snippet">${esc(preview)}</span>` : ''}
         </span>
         <button class="row-pin ${e.pinned ? 'on' : ''}" data-pin="${e.id}" aria-label="置顶/取消置顶">

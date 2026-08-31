@@ -4,7 +4,7 @@ import * as db from './db.js';
 import { navigate, render } from './router.js';
 import { setHeader, setBack, setFab, toast, emptyState, esc, breadcrumbHtml, attachBreadcrumb } from './ui.js';
 import { imgUrl, ingestFile, pickImageFiles, releaseUrl } from './images.js';
-import { pickCategoryDialog } from './category.js';
+import { pickCategoriesDialog } from './category.js';
 
 let form = null;
 let pendingSeq = 0;
@@ -20,7 +20,7 @@ export async function renderEditEntry(main, { entryId = null, catId = null } = {
     main.innerHTML = emptyState('还没有任何分类\n请先到首页创建分类，再添加笔记');
     return;
   }
-  form = { entryId, entry: null, items: [], categoryId: null, backHref: entryId ? `#/entry/${entryId}` : (catId ? `#/cat/${catId}` : '#/') };
+  form = { entryId, entry: null, items: [], categoryIds: [], backHref: entryId ? `#/entry/${entryId}` : (catId ? `#/cat/${catId}` : '#/') };
 
   if (entryId) {
     const e = await db.getEntry(entryId);
@@ -29,12 +29,14 @@ export async function renderEditEntry(main, { entryId = null, catId = null } = {
       return;
     }
     form.entry = e;
-    form.categoryId = e.categoryId;
+    // 兼容旧数据：还没有 categoryIds 字段的用旧 categoryId
+    form.categoryIds = (Array.isArray(e.categoryIds) && e.categoryIds.length)
+      ? [...e.categoryIds] : (e.categoryId ? [e.categoryId] : [cats[0].id]);
     const imgs = await db.getImages(entryId);
     form.items = imgs.map((img) => ({ kind: 'existing', key: img.id, img }));
   } else {
     form.entry = { name: '', ingredients: '', steps: '', notes: '' };
-    form.categoryId = catId || cats[0].id;
+    form.categoryIds = catId ? [catId] : [cats[0].id];
   }
   renderForm();
 }
@@ -49,9 +51,11 @@ function collectFields() {
 async function renderForm() {
   const main = document.getElementById('app-main');
   const e = form.entry;
-  const cat = await db.getCategory(form.categoryId);
-  const catName = cat ? cat.name : '未选择';
-  const path = form.categoryId ? await db.getPath(form.categoryId) : [];
+  const cats = await Promise.all(form.categoryIds.map((id) => db.getCategory(id)));
+  const catNames = cats.filter(Boolean).map((c) => c.name);
+  const catLabel = catNames.length ? catNames.join('、') : '未选择';
+  const primary = form.categoryIds[0] || '';
+  const path = primary ? await db.getPath(primary) : [];
   main.innerHTML = `
     ${breadcrumbHtml([
       { label: '首页', hash: '#/' },
@@ -88,9 +92,9 @@ async function renderForm() {
         <textarea id="f-notes" placeholder="小技巧、注意事项、出处…">${esc(e.notes)}</textarea>
       </div>
       <div class="field">
-        <label>所属分类</label>
+        <label>所属分类（可多选）</label>
         <button class="picker" id="f-cat">
-          <span>${esc(catName)}</span><span class="arrow">›</span>
+          <span>${esc(catLabel)}</span><span class="arrow">›</span>
         </button>
       </div>
     </div>
@@ -124,12 +128,12 @@ async function renderForm() {
     collectFields();
     renderForm();
   };
-  // 分类选择
+  // 分类选择（多选，至少一个）
   main.querySelector('#f-cat').onclick = async () => {
     collectFields();
-    const picked = await pickCategoryDialog('选择分类');
-    if (picked) {
-      form.categoryId = picked;
+    const picked = await pickCategoriesDialog('选择所属分类', form.categoryIds);
+    if (picked && picked.length) {
+      form.categoryIds = picked;
       renderForm();
     }
   };
@@ -167,27 +171,38 @@ async function addImages(capture) {
 
 async function save() {
   collectFields();
+  if (!form.categoryIds.length) {
+    toast('请至少选择一个所属分类');
+    return;
+  }
   const e = form.entry;
   let entryId;
   // 第一步：保存文字部分
   try {
+    const patch = {
+      name: e.name, ingredients: e.ingredients, steps: e.steps, notes: e.notes,
+      categoryIds: form.categoryIds,
+    };
     if (form.entryId) {
-      await db.updateEntry(form.entryId, {
-        name: e.name, ingredients: e.ingredients, steps: e.steps, notes: e.notes,
-        categoryId: form.categoryId,
-      });
+      // 主分类换了：追加到新主分类的末尾，避免沿用旧分类里的排序号
+      const oldPrimary = (form.entry.categoryIds && form.entry.categoryIds[0]) || form.entry.categoryId || '';
+      if (patch.categoryIds[0] !== oldPrimary) {
+        patch.sortOrder = (await db.getEntries(patch.categoryIds[0])).length;
+      }
+      await db.updateEntry(form.entryId, patch);
       entryId = form.entryId;
       // 保存后读回校验：万一写入异常，立即明确提示，而不是静默丢失
       const verify = await db.getEntry(entryId);
       const expectedName = String(e.name || '').trim() || '未命名笔记';
       if (!verify || verify.name !== expectedName || verify.ingredients !== e.ingredients
-        || verify.steps !== e.steps || verify.notes !== e.notes) {
+        || verify.steps !== e.steps || verify.notes !== e.notes
+        || JSON.stringify(verify.categoryIds) !== JSON.stringify(patch.categoryIds)) {
         throw new Error('保存校验未通过，请重试');
       }
     } else {
       const created = await db.createEntry({
         name: e.name, ingredients: e.ingredients, steps: e.steps, notes: e.notes,
-        categoryId: form.categoryId,
+        categoryIds: form.categoryIds,
       });
       entryId = created.id;
       form.entryId = created.id; // 图片保存失败后重试时，改为更新而不是重复新建

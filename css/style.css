@@ -350,3 +350,21 @@ button.setting-item:active { background: var(--primary-soft); }
   color: rgba(255, 255, 255, 0.6); font-size: 13px; z-index: 160;
   pointer-events: none;
 }
+
+/* ---------- 多分类选择 ---------- */
+.dialog-hint { font-size: 13px; color: var(--text-secondary); margin-bottom: 10px; }
+.pick-item .check {
+  display: inline-block; width: 20px; font-weight: 700; color: #B9C6BF;
+}
+.pick-item.sel { background: var(--primary-soft); }
+.pick-item.sel .check { color: var(--primary); }
+
+/* ---------- 详情页所属分类 ---------- */
+.entry-cats {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  margin: 10px 0 4px; font-size: 13px; color: var(--text-secondary);
+}
+.entry-cats .cat-chip {
+  background: var(--primary-soft); color: var(--primary);
+  border-radius: 14px; padding: 3px 12px; font-size: 13px;
+}

@@ -4,7 +4,7 @@ import * as db from './db.js';
 import { navigate, render } from './router.js';
 import {
   setHeader, setBack, setFab, sheet, promptDialog, confirmDialog,
-  pickDialog, colorDialog, toast, emptyState, esc, breadcrumbHtml, attachBreadcrumb,
+  pickDialog, pickMultiDialog, colorDialog, toast, emptyState, esc, breadcrumbHtml, attachBreadcrumb,
 } from './ui.js';
 import { imgUrl } from './images.js';
 
@@ -181,11 +181,11 @@ async function renderContent(main, categoryId) {
       if (manageMode || selectMode) return;
       navigate(`#/entry/${el.dataset.id}`);
     };
-    // 笔记 ▲▼ 排序
+    // 笔记 ▲▼ 排序（在当前分类内调整）
     const up = el.querySelector('[data-up-e]');
-    if (up) up.onclick = (e) => { e.stopPropagation(); moveEntryOne(el.dataset.id, -1); };
+    if (up) up.onclick = (e) => { e.stopPropagation(); moveEntryOne(el.dataset.id, -1, categoryId); };
     const down = el.querySelector('[data-down-e]');
-    if (down) down.onclick = (e) => { e.stopPropagation(); moveEntryOne(el.dataset.id, +1); };
+    if (down) down.onclick = (e) => { e.stopPropagation(); moveEntryOne(el.dataset.id, +1, categoryId); };
   });
   if (manageMode) initSortable(main);
 }
@@ -257,16 +257,14 @@ async function moveOne(id, delta) {
   renderContent(document.getElementById('app-main'), cat.parentId || '');
 }
 
-// ▲▼ 按钮给笔记排序（同一分类内）
-async function moveEntryOne(id, delta) {
-  const e = await db.getEntry(id);
-  if (!e) return;
-  const sibs = await db.getEntries(e.categoryId);
+// ▲▼ 按钮给笔记排序（当前分类内；多分类笔记用页面分类而不是笔记自带分类）
+async function moveEntryOne(id, delta, categoryId) {
+  const sibs = await db.getEntries(categoryId);
   const idx = sibs.findIndex((s) => s.id === id);
   const to = idx + delta;
   if (idx < 0 || to < 0 || to >= sibs.length) return;
-  await db.moveEntry(id, e.categoryId, to);
-  renderContent(document.getElementById('app-main'), e.categoryId);
+  await db.moveEntry(id, categoryId, to);
+  renderContent(document.getElementById('app-main'), categoryId);
 }
 
 function initSortable(main) {
@@ -364,8 +362,8 @@ export async function openCategoryMenu(id) {
   ]);
 }
 
-// 分类树选择器（新建笔记选分类 / 移动到）
-export async function pickCategoryDialog(title, excludeId = null) {
+// 分类树选项（单选 / 多选共用；excludeId 供「移动到」排除自己和子孙防成环）
+async function categoryTreeOptions(excludeId = null) {
   const cats = await db.getAllCategories();
   const byParent = new Map();
   for (const c of cats) {
@@ -384,5 +382,20 @@ export async function pickCategoryDialog(title, excludeId = null) {
     }
   };
   walk('', 0);
-  return pickDialog({ title, options });
+  return options;
+}
+
+// 分类树选择器（移动到…）
+export async function pickCategoryDialog(title, excludeId = null) {
+  return pickDialog({ title, options: await categoryTreeOptions(excludeId) });
+}
+
+// 分类树多选选择器（笔记可以属于多个分类；先点的为主分类）
+export async function pickCategoriesDialog(title, selectedIds = []) {
+  return pickMultiDialog({
+    title,
+    options: await categoryTreeOptions(),
+    selected: selectedIds,
+    hint: '可多选；第一个选择的分类为主分类（首页显示它的路径）',
+  });
 }

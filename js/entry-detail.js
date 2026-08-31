@@ -15,13 +15,17 @@ export async function renderEntryDetail(main, entryId) {
     return;
   }
   setHeader(e.name, []);
-  // 返回按钮 = 回到所属分类（上一级），而不是历史后退
-  setBack(true, `#/cat/${e.categoryId}`);
+  // 主分类 = categoryIds 第一个（兼容旧数据的 categoryId）；返回按钮回到主分类，而不是历史后退
+  const primary = e.categoryIds?.[0] || e.categoryId || '';
+  setBack(true, primary ? `#/cat/${primary}` : '#/');
   setFab(null);
-  const [path, images] = await Promise.all([
-    db.getPath(e.categoryId),
+  const [path, images, cats] = await Promise.all([
+    db.getPath(primary),
     db.getImages(entryId),
+    Promise.all((e.categoryIds || []).map((id) => db.getCategory(id))),
   ]);
+  const catChips = cats.filter(Boolean).map((c) =>
+    `<button class="cat-chip" data-nav="#/cat/${c.id}">${esc(c.name)}</button>`).join('');
   const sections = [];
   if (e.ingredients) sections.push(`<section class="section"><h3>🧾 配方用料</h3><div class="content">${esc(e.ingredients)}</div></section>`);
   if (e.steps) sections.push(`<section class="section"><h3>👨‍🍳 制作步骤</h3><div class="content">${esc(e.steps)}</div></section>`);
@@ -38,6 +42,7 @@ export async function renderEntryDetail(main, entryId) {
         ${images.map((i) => `<img src="${imgUrl(i)}" alt="" data-zoom>`).join('')}
       </div>` : ''}
     <h2 class="detail-name">${esc(e.name)}</h2>
+    ${catChips ? `<div class="entry-cats"><span>所属分类：</span>${catChips}</div>` : ''}
     ${sections.join('') || emptyState('还没有内容\n点下方「编辑」添加配方和步骤吧')}
     <div class="detail-actions">
       <button class="btn primary" data-act="edit">✏️ 编辑</button>
@@ -46,14 +51,22 @@ export async function renderEntryDetail(main, entryId) {
     </div>`;
 
   attachBreadcrumb(main);
+  main.querySelectorAll('.entry-cats [data-nav]').forEach((b) => {
+    b.onclick = () => { location.hash = b.dataset.nav; };
+  });
   main.querySelectorAll('.carousel img').forEach((i) => {
     i.onclick = () => openZoom(i.src);
   });
   main.querySelector('[data-act="edit"]').onclick = () => navigate(`#/edit/${entryId}`);
   main.querySelector('[data-act="move"]').onclick = async () => {
+    // 移动到… = 改到另一个分类（替换全部所属分类）；要调多个分类去「编辑」
     const target = await pickCategoryDialog('移动笔记到');
-    if (target && target !== e.categoryId) {
-      await db.moveEntry(entryId, target, 9999);
+    if (!target) return;
+    const cur = await db.getEntry(entryId);
+    if (!cur) return;
+    const only = (cur.categoryIds?.length || 0) <= 1 && (cur.categoryIds?.[0] || cur.categoryId) === target;
+    if (!only) {
+      await db.setEntryCategory(entryId, target);
       toast('已移动');
       await renderEntryDetail(main, entryId);
     }
@@ -67,7 +80,7 @@ export async function renderEntryDetail(main, entryId) {
     if (ok) {
       await db.deleteEntry(entryId);
       toast('已删除');
-      navigate(`#/cat/${e.categoryId}`);
+      navigate(primary ? `#/cat/${primary}` : '#/');
     }
   };
 }

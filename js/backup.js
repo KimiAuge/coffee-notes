@@ -105,7 +105,10 @@ export async function importBackup(file) {
     const entries = (data.entries || []).map((e) => ({
       id: String(e.id), name: e.name,
       ingredients: e.ingredients ?? '', steps: e.steps ?? '', notes: e.notes ?? '',
-      categoryId: String(e.categoryId), sortOrder: e.sortOrder ?? 0,
+      // 新版备份是多分类数组；旧版备份是单一 categoryId，导入时自动转换
+      categoryIds: (Array.isArray(e.categoryIds) && e.categoryIds.length
+        ? e.categoryIds : (e.categoryId ? [e.categoryId] : [])).map(String),
+      sortOrder: e.sortOrder ?? 0,
       createdAt: e.createdAt ?? Date.now(), updatedAt: e.updatedAt ?? Date.now(),
     }));
     const images = (data.images || []).map((i) => ({
