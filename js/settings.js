@@ -27,7 +27,7 @@ export async function renderSettings(main) {
     <div class="setting-group-title">关于</div>
     <div class="setting-list">
       <span class="setting-item about-text">
-        咖啡笔记 v1.1.1
+        咖啡笔记 v1.1.2
         · 数据全部保存在手机本地，不会上传到任何地方
         · 卸载或清除数据前，请先用「导出备份」保存一份备份
         · 换手机后，用「导入备份」即可恢复全部内容

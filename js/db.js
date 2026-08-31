@@ -154,6 +154,12 @@ export async function updateEntry(id, patch) {
   notify();
 }
 
+// 置顶/取消置顶笔记（首页置顶显示）
+export async function setEntryPinned(id, pinned) {
+  await db.entries.update(id, { pinned: pinned ? 1 : 0, updatedAt: Date.now() });
+  notify();
+}
+
 export function getEntry(id) { return db.entries.get(id); }
 export function getAllEntries() { return db.entries.toArray(); }
 export function getEntries(categoryId) {

@@ -175,6 +175,20 @@ input, textarea { font: inherit; color: inherit; }
   display: block; font-size: 12px; color: var(--text-secondary);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* 首页笔记行：置顶按钮与标记 */
+.list-row.pinable { position: relative; }
+.list-row.pinable .info { padding-right: 36px; }
+.list-row.pinned { box-shadow: 0 2px 8px rgba(201, 162, 39, 0.22); }
+.row-pin {
+  position: absolute; top: 8px; right: 8px; width: 32px; height: 32px;
+  border-radius: 50%; background: var(--primary-soft); font-size: 15px;
+  display: flex; align-items: center; justify-content: center;
+}
+.row-pin.on { background: var(--primary); box-shadow: 0 2px 6px rgba(27, 94, 60, 0.35); }
+.pin-chip {
+  font-size: 11px; font-weight: 600; color: #1C2B23; background: var(--accent);
+  border-radius: 6px; padding: 1px 6px; margin-left: 6px; vertical-align: middle;
+}
 
 /* ---------- 笔记详情 ---------- */
 .carousel {

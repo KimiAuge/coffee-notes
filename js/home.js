@@ -38,9 +38,9 @@ export async function renderHome(main) {
     const { cats, entries } = await db.getCategoryCounts(c.id);
     cards.push(categoryCardHtml({ ...c, cats, entries }, false));
   }
-  // 全部笔记：最近更新的排前面，行内显示所属分类路径，点开直达
+  // 全部笔记：置顶的排最前，其余按最近更新；行内显示所属分类路径，点开直达
   const allEntries = await db.getAllEntries();
-  allEntries.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  allEntries.sort((a, b) => ((b.pinned || 0) - (a.pinned || 0)) || ((b.updatedAt || 0) - (a.updatedAt || 0)));
   const catsById = new Map((await db.getAllCategories()).map((c) => [c.id, c]));
   const pathOf = (categoryId) => {
     const parts = [];
@@ -58,13 +58,14 @@ export async function renderHome(main) {
     const img = await db.getFirstImage(e.id);
     const preview = String(e.notes || e.ingredients || e.steps || '').slice(0, 50);
     noteRows.push(`
-      <div class="list-row" role="button" tabindex="0" data-id="${e.id}">
+      <div class="list-row pinable ${e.pinned ? 'pinned' : ''}" role="button" tabindex="0" data-id="${e.id}">
         ${img ? `<img class="thumb" src="${imgUrl(img)}" alt="">` : '<span class="thumb ph">☕</span>'}
         <span class="info">
-          <span class="name">${esc(e.name)}</span>
+          <span class="name">${esc(e.name)}${e.pinned ? '<span class="pin-chip">置顶</span>' : ''}</span>
           <span class="path">${esc(pathOf(e.categoryId))}</span>
           ${preview ? `<span class="snippet">${esc(preview)}</span>` : ''}
         </span>
+        <button class="row-pin ${e.pinned ? 'on' : ''}" data-pin="${e.id}" aria-label="置顶/取消置顶">📌</button>
       </div>`);
   }
   main.innerHTML = `
@@ -86,5 +87,14 @@ export async function renderHome(main) {
   });
   main.querySelectorAll('.list-row').forEach((el) => {
     el.onclick = () => navigate(`#/entry/${el.dataset.id}`);
+    // 📌 置顶/取消置顶（点按钮不触发打开笔记）
+    const pin = el.querySelector('[data-pin]');
+    if (pin) pin.onclick = async (e) => {
+      e.stopPropagation();
+      const cur = await db.getEntry(el.dataset.id);
+      if (!cur) return;
+      await db.setEntryPinned(cur.id, !cur.pinned);
+      render(); // 首页立即重绘（同页跳转不触发刷新，必须主动重绘）
+    };
   });
 }
